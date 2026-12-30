@@ -3,67 +3,81 @@ const DEFAULT_VIDEOS = [
   {
     id: 'video-1',
     name: 'Rover 2 Cam',
-    url: 'https://www.youtube.com/watch?v=tS2PHJmvJzo',
+    url: 'https://www.youtube.com/watch?v=wgfhuOYhRoU',
     enabled: true,
+    defaultLayout: { x: 0, y: 0, w: 4, h: 3 },
   },
   {
     id: 'video-2',
     name: 'NSF Live',
     url: 'https://www.youtube.com/watch?v=mhJRzQsLZGg',
     enabled: true,
+    defaultLayout: { x: 4, y: 0, w: 4, h: 3 },
   },
   {
     id: 'video-3',
     name: 'Rover Cam',
     url: 'https://www.youtube.com/watch?v=inCQ49QGmqQ',
     enabled: true,
+    defaultLayout: { x: 8, y: 0, w: 4, h: 3 },
   },
   {
     id: 'video-4',
     name: 'Lab Cam',
     url: 'https://www.youtube.com/watch?v=1_XLpEKtW8Y',
     enabled: true,
-  },
-  {
-    id: 'video-5',
-    name: 'Multiplex Cam',
-    url: 'https://www.youtube.com/watch?v=bK-ToXIW7Uw',
-    enabled: true,
+    defaultLayout: { x: 0, y: 3, w: 4, h: 3 },
   },
   {
     id: 'video-6',
     name: 'Sentinel Cam',
     url: 'https://www.youtube.com/watch?v=IQV0DlS1Ew0',
     enabled: true,
+    defaultLayout: { x: 4, y: 3, w: 4, h: 3 },
   },
   {
     id: 'video-7',
     name: 'Nerdle Cam',
-    url: 'https://www.youtube.com/watch?v=oOj_x6H74mA',
+    url: 'https://www.youtube.com/watch?v=B89oRmywnJo',
     enabled: true,
+    defaultLayout: { x: 8, y: 3, w: 4, h: 3 },
   },
   {
-    id: 'video-8',
-    name: 'Gator Cam',
-    url: 'https://www.youtube.com/watch?v=KIi0IbNO6J4',
-    enabled: false,
-  },
-  {
-    id: 'video-9',
-    name: 'Cape Cam',
-    url: 'https://www.youtube.com/watch?v=HGa8H75Zm-4',
-    enabled: false,
+    id: 'video-12',
+    name: 'Rover 3 Cam',
+    url: 'https://www.youtube.com/watch?v=IeDnWM9ZW_E',
+    enabled: true,
+    defaultLayout: { x: 0, y: 6, w: 4, h: 2 },
   },
   {
     id: 'video-10',
     name: 'Rocket Ranch Cam',
     url: 'https://www.youtube.com/watch?v=qw3uaLRrYNY',
+    enabled: true,
+    defaultLayout: { x: 4, y: 6, w: 4, h: 2 },
+  },
+  {
+    id: 'video-5',
+    name: 'Multiplex Cam',
+    url: 'https://www.youtube.com/watch?v=gef6Hf6l2O4',
+    enabled: false,
+  },
+  {
+    id: 'video-8',
+    name: 'Gator Cam',
+    url: 'https://www.youtube.com/watch?v=tqO3cQELieE',
+    enabled: false,
+  },
+  {
+    id: 'video-9',
+    name: 'Cape Cam',
+    url: 'https://www.youtube.com/watch?v=XTNRGKHiZNg',
     enabled: false,
   },
   {
     id: 'video-11',
     name: 'Sapphire Cam',
-    url: 'https://www.youtube.com/watch?v=Dr3g-1r9BbI',
+    url: 'https://www.youtube.com/watch?v=WLyUCY2lh0M',
     enabled: false,
   },
 ];
@@ -80,9 +94,50 @@ let settings = {
 
 // Extract YouTube video ID from URL
 function getYouTubeId(url) {
-  const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=)([^#&?]*).*/;
+  const regExp =
+    /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|live\/|watch\?v=|&v=)([^#&?]*).*/;
   const match = url.match(regExp);
   return match && match[2].length === 11 ? match[2] : null;
+}
+
+// Get default layout coordinates/size for a default video
+function getDefaultLayout(videoId) {
+  const defaultVideo = DEFAULT_VIDEOS.find((v) => v.id === videoId);
+  return defaultVideo ? defaultVideo.defaultLayout || null : null;
+}
+
+// Migrate preset references when a custom video is promoted to a default video
+function migratePresetVideoId(oldId, newId) {
+  const savedPresets = localStorage.getItem('argent-presets');
+  if (!savedPresets) return;
+
+  const parsedPresets = JSON.parse(savedPresets);
+  let presetsUpdated = false;
+
+  parsedPresets.forEach((preset) => {
+    if (Array.isArray(preset.enabledVideos)) {
+      const mapped = preset.enabledVideos.map((id) => {
+        if (id === oldId) {
+          presetsUpdated = true;
+          return newId;
+        }
+        return id;
+      });
+      preset.enabledVideos = [...new Set(mapped)];
+    }
+    if (Array.isArray(preset.layout)) {
+      preset.layout.forEach((item) => {
+        if (item.videoId === oldId) {
+          item.videoId = newId;
+          presetsUpdated = true;
+        }
+      });
+    }
+  });
+
+  if (presetsUpdated) {
+    localStorage.setItem('argent-presets', JSON.stringify(parsedPresets));
+  }
 }
 
 // Load videos from localStorage or use defaults
@@ -90,9 +145,84 @@ function loadVideos() {
   const saved = localStorage.getItem('argent-videos');
   if (saved) {
     videos = JSON.parse(saved);
+    let updated = false;
+
+    // Sync updated default URLs for existing default videos
+    videos.forEach((video) => {
+      const defaultVideo = DEFAULT_VIDEOS.find((v) => v.id === video.id);
+      if (defaultVideo && video.url !== defaultVideo.url) {
+        video.url = defaultVideo.url;
+        updated = true;
+      }
+    });
+
+    // Merge any custom videos whose YouTube ID matches a default video,
+    // and add any missing default videos.
+    const defaultIds = new Set(DEFAULT_VIDEOS.map((v) => v.id));
+    DEFAULT_VIDEOS.forEach((defaultVideo) => {
+      const defaultYtId = getYouTubeId(defaultVideo.url);
+      const matchingCustoms = videos.filter(
+        (v) =>
+          !defaultIds.has(v.id) &&
+          getYouTubeId(v.url) === defaultYtId,
+      );
+      const existingDefault = videos.find((v) => v.id === defaultVideo.id);
+
+      if (matchingCustoms.length > 0) {
+        const anyCustomEnabled = matchingCustoms.some((c) => c.enabled);
+        if (existingDefault) {
+          if (anyCustomEnabled && !existingDefault.enabled) {
+            existingDefault.enabled = true;
+          }
+        } else {
+          videos.push({
+            id: defaultVideo.id,
+            name: defaultVideo.name,
+            url: defaultVideo.url,
+            enabled: anyCustomEnabled,
+          });
+        }
+
+        const customIdsToRemove = new Set(matchingCustoms.map((c) => c.id));
+        matchingCustoms.forEach((c) => {
+          migratePresetVideoId(c.id, defaultVideo.id);
+        });
+        videos = videos.filter((v) => !customIdsToRemove.has(v.id));
+        updated = true;
+      } else if (!existingDefault) {
+        videos.push({
+          id: defaultVideo.id,
+          name: defaultVideo.name,
+          url: defaultVideo.url,
+          enabled: defaultVideo.enabled,
+        });
+        updated = true;
+      }
+    });
+
+    // Keep default videos in DEFAULT_VIDEOS order while preserving custom videos
+    const orderedDefaults = DEFAULT_VIDEOS.map((d) =>
+      videos.find((v) => v.id === d.id),
+    ).filter(Boolean);
+    const customVideos = videos.filter((v) => !defaultIds.has(v.id));
+    const reordered = [...orderedDefaults, ...customVideos];
+    if (reordered.some((v, i) => videos[i]?.id !== v.id)) {
+      videos = reordered;
+      updated = true;
+    }
+
+    if (updated) {
+      saveVideos();
+      console.log('🔄 Synced default videos in localStorage');
+    }
     console.log(`✅ Loaded ${videos.length} video(s) from localStorage`);
   } else {
-    videos = [...DEFAULT_VIDEOS];
+    videos = DEFAULT_VIDEOS.map(({ id, name, url, enabled }) => ({
+      id,
+      name,
+      url,
+      enabled,
+    }));
     saveVideos();
     console.log('📦 Initialized with default videos');
   }
@@ -246,12 +376,17 @@ function deletePreset(presetId) {
 }
 
 // Create video grid item HTML
-function createVideoItem(video) {
+function createVideoItem(video, useDefaultLayout = false) {
   const videoId = getYouTubeId(video.url);
   if (!videoId) return null;
 
+  const layout = useDefaultLayout ? getDefaultLayout(video.id) : null;
+  const gsAttrs = layout
+    ? `gs-x="${layout.x}" gs-y="${layout.y}" gs-w="${layout.w}" gs-h="${layout.h}"`
+    : 'gs-w="4" gs-h="2"';
+
   return `
-    <div class="grid-stack-item" data-video-id="${video.id}" gs-w="4" gs-h="2">
+    <div class="grid-stack-item" data-video-id="${video.id}" ${gsAttrs}>
       <div class="grid-stack-item-content">
         <div class="video-wrapper">
           <div class="video-title">
@@ -293,8 +428,18 @@ function initializeGrid() {
 
   // Initialize GridStack if not already initialized
   if (!grid) {
-    const gridHTML = enabledVideos
-      .map(createVideoItem)
+    const positionedVideos = enabledVideos
+      .filter((v) => getDefaultLayout(v.id))
+      .sort((a, b) => {
+        const la = getDefaultLayout(a.id);
+        const lb = getDefaultLayout(b.id);
+        return la.y - lb.y || la.x - lb.x;
+      });
+    const unpositionedVideos = enabledVideos.filter(
+      (v) => !getDefaultLayout(v.id),
+    );
+    const gridHTML = [...positionedVideos, ...unpositionedVideos]
+      .map((v) => createVideoItem(v, true))
       .filter(Boolean)
       .join('');
     gridContainer.innerHTML = gridHTML;
